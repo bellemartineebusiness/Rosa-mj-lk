@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import Anthropic from "@anthropic-ai/sdk";
 import { createServiceClient } from "@/lib/supabase";
 import { checkRateLimit, checkGlobalBudget } from "@/lib/rateLimit";
+import { DEMO_CUSTOMER_ID, DEMO_SUGGESTIONS } from "@/lib/demoSalon";
 
 function getIp(req: NextRequest) {
   return req.headers.get("x-forwarded-for")?.split(",")[0].trim() ?? req.headers.get("x-real-ip") ?? "unknown";
@@ -13,6 +14,9 @@ export async function GET(req: NextRequest) {
 
   const customerId = req.nextUrl.searchParams.get("customerId");
   if (!customerId) return NextResponse.json({ suggestions: [] });
+
+  // Demon har fasta förslag, så att de visas direkt och inte kostar något AI-anrop.
+  if (customerId === DEMO_CUSTOMER_ID) return NextResponse.json({ suggestions: DEMO_SUGGESTIONS });
 
   const db = createServiceClient();
   const [{ data: settings }, { data: kb }] = await Promise.all([

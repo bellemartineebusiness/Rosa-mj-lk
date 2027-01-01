@@ -2,7 +2,8 @@ import Anthropic from "@anthropic-ai/sdk";
 import { NextRequest, NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase";
 import { buildSystemPrompt } from "@/lib/buildSystemPrompt";
-import { checkRateLimit, checkBookingRateLimit } from "@/lib/rateLimit";
+import { checkRateLimit, checkBookingRateLimit, checkGlobalBudget } from "@/lib/rateLimit";
+import { DEMO_CUSTOMER_ID, answerAsDemoSalon, withinDemoWait } from "@/lib/demoSalon";
 import { sendBookingNotification } from "@/lib/sendBookingNotification";
 import { sendLeadNotification, sendCustomerConfirmation, sendSlackNotification } from "@/lib/sendLeadNotification";
 import { createCalendarEvent, checkSlotAvailability, getFreeSlots } from "@/lib/googleCalendar";
@@ -49,7 +50,7 @@ export async function POST(req: NextRequest) {
   const db = createServiceClient();
 
   // ── 3. Hämta kund + inställningar ────────────────────────
-  const [{ data: customer, error: custErr }, { data: settings }] = await Promise.all([
+  const lookup = Promise.all([
     db.from("customers")
       .select("id, email, subscription_status, messages_used_this_month, last_reset_month")
       .eq("id", body.customerId)
@@ -59,6 +60,27 @@ export async function POST(req: NextRequest) {
       .eq("customer_id", body.customerId)
       .single(),
   ]);
+
+  // Demon på bellemartinee.se ska svara även när databasen är nere eller pausad.
+  const isDemo = body.customerId === DEMO_CUSTOMER_ID;
+  const found = isDemo ? await withinDemoWait(lookup) : await lookup;
+  if (isDemo && !found?.[0].data) {
+    const budget = await checkGlobalBudget(1);
+    if (!budget.allowed) return NextResponse.json({ error: budget.reason }, { status: 429 });
+    try {
+      const reply = await answerAsDemoSalon(
+        (body.messages as { role: string; content: string }[]).slice(-MAX_HISTORY).map((m) => ({
+          role: m.role === "user" ? "user" : "assistant",
+          content: String(m.content ?? "").slice(0, MAX_MESSAGE_LENGTH),
+        })),
+      );
+      return NextResponse.json({ reply, action: "chat", data: {} });
+    } catch (err) {
+      logger.error("demo_claude_error", { error: String(err) });
+      return NextResponse.json({ error: "Kunde inte nå AI:n. Försök igen." }, { status: 500 });
+    }
+  }
+  const [{ data: customer, error: custErr }, { data: settings }] = found!;
 
   if (custErr || !customer) {
     return NextResponse.json({ error: "Kunden hittades inte." }, { status: 404 });
