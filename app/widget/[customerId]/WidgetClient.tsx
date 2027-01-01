@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useSyncExternalStore } from "react";
 import { Send, X } from "lucide-react";
 
 function ChatIcon({ size = 22 }: { size?: number }) {
@@ -21,6 +21,13 @@ function hexToRgba(hex: string, alpha: number) {
   return `rgba(${r},${g},${b},${alpha})`;
 }
 
+/** Färgen i adressen, "?color=E8440A" eller "?color=%23E8440A". Tom om den saknas eller inte är en färg. */
+function colorFromUrl() {
+  const value = (new URLSearchParams(window.location.search).get("color") ?? "").replace(/^#/, "");
+  return /^([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(value) ? `#${value}` : "";
+}
+const neverChanges = () => () => {};
+
 type Message = { role: "user" | "assistant"; content: string };
 const MAX_SESSION = 40;
 
@@ -31,7 +38,7 @@ interface Props {
 }
 
 export default function WidgetClient({ customerId, initialColor, initialCompanyName }: Props) {
-  const color = initialColor;
+  const color = useSyncExternalStore(neverChanges, colorFromUrl, () => "") || initialColor;
   const companyName = initialCompanyName;
 
   const [open, setOpen] = useState(false);
@@ -44,7 +51,7 @@ export default function WidgetClient({ customerId, initialColor, initialCompanyN
   }, []);
 
   useEffect(() => {
-    const t = setTimeout(() => { if (!hasOpened) setShowTeaser(true); }, 1500);
+    const t = setTimeout(() => { if (!hasOpened) setShowTeaser(true); }, 300);
     return () => clearTimeout(t);
   }, [hasOpened]);
 
